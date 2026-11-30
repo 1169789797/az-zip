@@ -1,0 +1,24 @@
+# az-zip 配置文件（路径相对本文件所在目录，也可用绝对路径）
+# 修改后双击 bin\az-zip.exe 或 run_go.bat
+
+# 输入：待解压 mp4（平铺多组或单组一对）
+input=data
+
+# 输出：解压结果与 batch_done_*.txt 报告
+output=out
+
+# 链路：3step（短链路，推荐）| 5step（经典 video->lz4->zip）
+pipeline=3step
+
+# 批量：true=平铺自动配对多组；false=input 内必须恰好一对 mp4
+batch=true
+
+# 解压密码（可留空则使用默认）
+# password=小心肝
+
+# 工具路径（相对项目根）
+seven_zip=7-Zip\7z.exe
+lz4=lz4_win64_v1_9_4\lz4.exe
+
+# 临时 work_* 目录落在哪（. = 项目根）
+work=.

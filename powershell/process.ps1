@@ -1,12 +1,17 @@
 ﻿param(
-    [string]$DataDir = "$PSScriptRoot\data",
-    [string]$OutDir = "$PSScriptRoot\out",
-    [string]$Lz4Exe = "$PSScriptRoot\lz4_win64_v1_9_4\lz4.exe",
+    [string]$DataDir = "",
+    [string]$OutDir = "",
+    [string]$Lz4Exe = "",
     [string]$SevenZipExe = "",
     [string]$Password = "",
     [switch]$ThreeStep,
     [switch]$Batch
 )
+
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
+if ([string]::IsNullOrEmpty($DataDir)) { $DataDir = Join-Path $ProjectRoot "data" }
+if ([string]::IsNullOrEmpty($OutDir)) { $OutDir = Join-Path $ProjectRoot "out" }
+if ([string]::IsNullOrEmpty($Lz4Exe)) { $Lz4Exe = Join-Path $ProjectRoot "lz4_win64_v1_9_4\lz4.exe" }
 
 $ErrorActionPreference = "Stop"
 
@@ -23,7 +28,7 @@ $script:SevenZipPath = $null
 function Resolve-SevenZip {
     param([string]$Hint)
     if ($Hint -and (Test-Path $Hint)) { return (Resolve-Path $Hint).Path }
-    $local = Join-Path $PSScriptRoot "7-Zip\7z.exe"
+    $local = Join-Path $ProjectRoot "7-Zip\7z.exe"
     if (Test-Path $local) { return (Resolve-Path $local).Path }
     return $null
 }
@@ -337,7 +342,7 @@ Write-Host ("Pipeline: $pipelineName | Mode: $modeName")
 
 $resolved7z = Resolve-SevenZip -Hint $SevenZipExe
 if (-not $resolved7z) {
-    $expected = Join-Path $PSScriptRoot "7-Zip\7z.exe"
+    $expected = Join-Path $ProjectRoot "7-Zip\7z.exe"
     throw "7z.exe not found at: $expected. Place 7-Zip in the project folder or pass another path via -SevenZipExe."
 }
 $script:SevenZipPath = $resolved7z
@@ -392,7 +397,7 @@ No batch groups found under: $DataDir
         $workStamp = Get-Date -Format 'yyyyMMdd_HHmmss'
         $safeFolder = $g.FolderName -replace '[<>:"/\\|?*]', '_'
         $workName = "work_{0}_{1}" -f $workStamp, $safeFolder
-        $WorkDir = (New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot $workName) -Force).FullName
+        $WorkDir = (New-Item -ItemType Directory -Path (Join-Path $ProjectRoot $workName) -Force).FullName
         Write-Host "Work dir: $WorkDir"
 
         try {
@@ -451,7 +456,7 @@ No batch groups found under: $DataDir
 }
 
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
-$WorkDir = (New-Item -ItemType Directory -Path (Join-Path $PSScriptRoot "work_$stamp") -Force).FullName
+$WorkDir = (New-Item -ItemType Directory -Path (Join-Path $ProjectRoot "work_$stamp") -Force).FullName
 Write-Host "Work dir: $WorkDir"
 
 try {
