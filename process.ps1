@@ -22,35 +22,8 @@ $script:SevenZipPath = $null
 function Resolve-SevenZip {
     param([string]$Hint)
     if ($Hint -and (Test-Path $Hint)) { return (Resolve-Path $Hint).Path }
-    $local = Join-Path $PSScriptRoot "7z.exe"
+    $local = Join-Path $PSScriptRoot "7-Zip\7z.exe"
     if (Test-Path $local) { return (Resolve-Path $local).Path }
-    try {
-        $cmd = Get-Command 7z -ErrorAction Stop
-        return $cmd.Source
-    } catch {}
-    $candidates = @(
-        "D:\Program Files\7-Zip\7z.exe",
-        "$env:ProgramFiles\7-Zip\7z.exe",
-        "${env:ProgramFiles(x86)}\7-Zip\7z.exe",
-        "$env:LOCALAPPDATA\Programs\7-Zip\7z.exe"
-    )
-    foreach ($c in $candidates) {
-        if (Test-Path $c) { return (Resolve-Path $c).Path }
-    }
-    try {
-        $reg64 = Get-ItemProperty "HKLM:\SOFTWARE\7-Zip" -ErrorAction Stop
-        if ($reg64.Path64) {
-            $p = Join-Path $reg64.Path64 "7z.exe"
-            if (Test-Path $p) { return (Resolve-Path $p).Path }
-        }
-    } catch {}
-    try {
-        $reg32 = Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\7-Zip" -ErrorAction Stop
-        if ($reg32.Path) {
-            $p = Join-Path $reg32.Path "7z.exe"
-            if (Test-Path $p) { return (Resolve-Path $p).Path }
-        }
-    } catch {}
     return $null
 }
 
@@ -109,7 +82,8 @@ if (-not (Test-Path $Lz4Exe)) {
 
 $resolved7z = Resolve-SevenZip -Hint $SevenZipExe
 if (-not $resolved7z) {
-    throw "7z.exe not found. Install 7-Zip (https://www.7-zip.org/) or pass full path via -SevenZipExe."
+    $expected = Join-Path $PSScriptRoot "7-Zip\7z.exe"
+    throw "7z.exe not found at: $expected. Place 7-Zip in the project folder or pass another path via -SevenZipExe."
 }
 $script:SevenZipPath = $resolved7z
 Write-Host "7-Zip path: $resolved7z"
@@ -140,17 +114,21 @@ Copy-Item $mp4Files[0].FullName $safe7z001 -Force
 Copy-Item $mp4Files[1].FullName $safe7z002 -Force
 Write-Host "Copied as ASCII names: v.7z.001, v.7z.002"
 
-Write-Step "Step 2: Extract 7z volumes -> PDF"
+Write-Step "Step 2: Extract 7z volumes -> inner payload (doc: .pdf; may be .mp4 etc.)"
 $step2Dir = Join-Path $WorkDir "s2"
 $null = New-Item -ItemType Directory -Path $step2Dir -Force
 
 Invoke-7z @("x", $safe7z001, "-o$step2Dir", "-p$Password", "-y")
 
-$pdfFile = Get-ChildItem -Path $step2Dir -Filter "*.pdf" -File | Select-Object -First 1
-if (-not $pdfFile) {
-    throw "No .pdf file extracted in step 2"
+$step2Files = @(Get-ChildItem -Path $step2Dir -File)
+if ($step2Files.Count -eq 0) {
+    throw "No file extracted in step 2 (check password and both v.7z.001 / v.7z.002)"
 }
-Write-Host ("Got PDF: " + $pdfFile.Name + " (" + $pdfFile.Length + " bytes)")
+$pdfFile = $step2Files | Where-Object { $_.Extension -ieq '.pdf' } | Select-Object -First 1
+if (-not $pdfFile) {
+    $pdfFile = $step2Files | Sort-Object Length -Descending | Select-Object -First 1
+}
+Write-Host ("Step 2 output: " + $pdfFile.Name + " (" + $pdfFile.Length + " bytes)")
 
 Write-Step "Step 3: PDF -> ZIP -> extract video"
 $step3Dir = Join-Path $WorkDir "s3"
