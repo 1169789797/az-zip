@@ -370,7 +370,7 @@ No batch groups found under: $DataDir
     $reportLines.Add("开始: " + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
     $reportLines.Add("数据目录: $DataDir")
     $reportLines.Add("输出目录: $OutDir")
-    $reportLines.Add("待处理 " + $batchGroups.Count + " 组（根目录自动配对 + 子文件夹）")
+    $reportLines.Add("待处理 " + $batchGroups.Count + " 组（data 平铺自动配对）")
     if ($skippedGroups.Count -gt 0) {
         $reportLines.Add("已跳过 " + $skippedGroups.Count + " 项（不符合规则）")
     }

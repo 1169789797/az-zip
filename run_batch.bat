@@ -3,12 +3,14 @@ setlocal
 
 cd /d "%~dp0"
 
+chcp 65001 >nul
 echo ==========================================
-echo   Batch Unpack - 5-Step (Classic)
+echo   批量解压 - 5 步经典链路
 echo ==========================================
 echo.
-echo Put pairs in data\  xx.mp4 + xx..mp4  auto-grouped; or one pair per subfolder
-echo Report: out\batch_done_YYYYMMDD_HHMMSS.txt
+echo 全部平铺在 data\ 即可，不必分子文件夹：
+echo   大文件  名称.mp4  +  小文件  名称..mp4  算一组
+echo 报告：out\batch_done_时间戳.txt
 echo.
 
 if not exist "%~dp0data" (
