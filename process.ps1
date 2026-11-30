@@ -4,7 +4,7 @@ param(
     [string]$Lz4Exe = "$PSScriptRoot\lz4_win64_v1_9_4\lz4.exe",
     [string]$SevenZipExe = "",
     [string]$Password = "",
-    [switch]$AutoCleanup
+    [switch]$ThreeStep
 )
 
 $ErrorActionPreference = "Stop"
@@ -53,6 +53,26 @@ function Invoke-7z {
     }
 }
 
+function Write-PipelineDone {
+    param(
+        [string]$BaseName,
+        [string]$FinalOutDir
+    )
+    Write-Host ""
+    Write-Host "==========================================" -ForegroundColor Green
+    Write-Host "  ALL DONE!" -ForegroundColor Green
+    Write-Host "==========================================" -ForegroundColor Green
+    Write-Host ""
+    Write-Host "Base name: $BaseName"
+    Write-Host "Final output: $FinalOutDir"
+    Write-Host ""
+
+    $outputItems = Get-ChildItem -Path $FinalOutDir -Recurse
+    $folderCount = @($outputItems | Where-Object { $_.PSIsContainer }).Count
+    $fileCount = @($outputItems | Where-Object { -not $_.PSIsContainer }).Count
+    Write-Host ("Result stats: " + $folderCount + " folder(s), " + $fileCount + " file(s)")
+}
+
 function Invoke-Lz4 {
     param([string[]]$ArgsList)
     $safeArgs = @()
@@ -76,8 +96,14 @@ Write-Step "Init: Check requirements"
 if (-not (Test-Path $DataDir)) {
     throw "Data directory not found: $DataDir"
 }
-if (-not (Test-Path $Lz4Exe)) {
+if (-not $ThreeStep -and -not (Test-Path $Lz4Exe)) {
     throw "lz4.exe not found: $Lz4Exe"
+}
+
+if ($ThreeStep) {
+    Write-Host "Pipeline: 3-step (mp4 volumes -> inner payload -> images to out)"
+} else {
+    Write-Host "Pipeline: 5-step (classic: ... -> video -> lz4 -> zip -> images)"
 }
 
 $resolved7z = Resolve-SevenZip -Hint $SevenZipExe
@@ -130,88 +156,89 @@ if (-not $pdfFile) {
 }
 Write-Host ("Step 2 output: " + $pdfFile.Name + " (" + $pdfFile.Length + " bytes)")
 
-Write-Step "Step 3: PDF -> ZIP -> extract video"
+if ($ThreeStep) {
+    Write-Step "Step 3: inner payload -> ZIP -> extract image folders to out"
+} else {
+    Write-Step "Step 3: PDF -> ZIP -> extract video"
+}
 $step3Dir = Join-Path $WorkDir "s3"
 $null = New-Item -ItemType Directory -Path $step3Dir -Force
 
 $safeZip3 = Join-Path $step3Dir "a.zip"
 Copy-Item $pdfFile.FullName $safeZip3 -Force
-Write-Host ("Copied PDF -> ZIP: a.zip")
+Write-Host "Copied inner payload -> ZIP: a.zip"
 
 Invoke-7z @("x", $safeZip3, "-o$step3Dir", "-p$Password", "-y")
 
-$videoFile = Get-ChildItem -Path $step3Dir -File | Where-Object { $_.Name -ne "a.zip" } | Select-Object -First 1
-if (-not $videoFile) {
-    throw "No video file extracted in step 3"
-}
-Write-Host ("Got video: " + $videoFile.Name + " (" + $videoFile.Length + " bytes)")
-
-Write-Step "Step 4: Video -> LZ4 -> decompress"
-$step4Dir = Join-Path $WorkDir "s4"
-$null = New-Item -ItemType Directory -Path $step4Dir -Force
-
-$safeLz4 = Join-Path $step4Dir "b.lz4"
-Copy-Item $videoFile.FullName $safeLz4 -Force
-Write-Host "Copied video -> LZ4: b.lz4"
-
-Push-Location $step4Dir
-try {
-    Invoke-Lz4 @("-d", $safeLz4)
-} finally {
-    Pop-Location
-}
-
-$lz4Output = Get-ChildItem -Path $step4Dir -File | Where-Object { $_.Name -ne "b.lz4" } | Select-Object -First 1
-if (-not $lz4Output) {
-    throw "No output file from LZ4 decompression"
-}
-Write-Host ("LZ4 output: " + $lz4Output.Name + " (" + $lz4Output.Length + " bytes)")
-
-Write-Step "Step 5: LZ4 output -> ZIP -> extract to temp then move to out"
-$step5Dir = Join-Path $WorkDir "s5"
-$null = New-Item -ItemType Directory -Path $step5Dir -Force
-
-$safeZip5 = Join-Path $step5Dir "c.zip"
-Copy-Item $lz4Output.FullName $safeZip5 -Force
-Write-Host "Copied LZ4 output -> ZIP: c.zip"
-
-$extractTmp = Join-Path $WorkDir "result_tmp"
-if (Test-Path $extractTmp) { Remove-Item $extractTmp -Recurse -Force }
-$null = New-Item -ItemType Directory -Path $extractTmp -Force
-
-Invoke-7z @("x", $safeZip5, "-o$extractTmp", "-p$Password", "-y")
-
 $finalOutDir = Join-Path $OutDir $baseName
-if (Test-Path $finalOutDir) {
-    Write-Host "Removing existing output dir: $finalOutDir"
-    Remove-Item $finalOutDir -Recurse -Force
-}
-$null = New-Item -ItemType Directory -Path (Split-Path $finalOutDir -Parent) -Force
-Move-Item $extractTmp $finalOutDir -Force
 
-Write-Host ""
-Write-Host "==========================================" -ForegroundColor Green
-Write-Host "  ALL DONE!" -ForegroundColor Green
-Write-Host "==========================================" -ForegroundColor Green
-Write-Host ""
-Write-Host "Base name: $baseName"
-Write-Host "Final output: $finalOutDir"
-Write-Host ""
-
-$outputItems = Get-ChildItem -Path $finalOutDir -Recurse
-$folderCount = @($outputItems | Where-Object { $_.PSIsContainer }).Count
-$fileCount = @($outputItems | Where-Object { -not $_.PSIsContainer }).Count
-Write-Host ("Result stats: " + $folderCount + " folder(s), " + $fileCount + " file(s)")
-
-if ($AutoCleanup) {
-    Remove-Item $WorkDir -Recurse -Force
-    Write-Host "Auto cleaned temp dir: $WorkDir"
-} else {
-    $cleanup = Read-Host "Delete temp work dir? (Y/N, default N)"
-    if ($cleanup -eq "Y" -or $cleanup -eq "y") {
-        Remove-Item $WorkDir -Recurse -Force
-        Write-Host "Cleaned temp dir: $WorkDir"
-    } else {
-        Write-Host "Temp dir kept: $WorkDir"
+if ($ThreeStep) {
+    $extracted = @(Get-ChildItem -Path $step3Dir | Where-Object { $_.Name -ne "a.zip" })
+    if ($extracted.Count -eq 0) {
+        throw "No folders/files extracted in step 3 (3-step pipeline). Expected image dir structure under s3."
     }
+    if (Test-Path $finalOutDir) {
+        Write-Host "Removing existing output dir: $finalOutDir"
+        Remove-Item $finalOutDir -Recurse -Force
+    }
+    $null = New-Item -ItemType Directory -Path $finalOutDir -Force
+    foreach ($item in $extracted) {
+        $dest = Join-Path $finalOutDir $item.Name
+        Move-Item -LiteralPath $item.FullName -Destination $dest -Force
+        Write-Host ("Moved to out: " + $item.Name)
+    }
+    Write-PipelineDone -BaseName $baseName -FinalOutDir $finalOutDir
+} else {
+    $videoFile = Get-ChildItem -Path $step3Dir -File | Where-Object { $_.Name -ne "a.zip" } | Select-Object -First 1
+    if (-not $videoFile) {
+        throw "No video file extracted in step 3 (5-step pipeline). If step 3 already has image folders, use run_step3.bat instead."
+    }
+    Write-Host ("Got video: " + $videoFile.Name + " (" + $videoFile.Length + " bytes)")
+
+    Write-Step "Step 4: Video -> LZ4 -> decompress"
+    $step4Dir = Join-Path $WorkDir "s4"
+    $null = New-Item -ItemType Directory -Path $step4Dir -Force
+
+    $safeLz4 = Join-Path $step4Dir "b.lz4"
+    Copy-Item $videoFile.FullName $safeLz4 -Force
+    Write-Host "Copied video -> LZ4: b.lz4"
+
+    Push-Location $step4Dir
+    try {
+        Invoke-Lz4 @("-d", $safeLz4)
+    } finally {
+        Pop-Location
+    }
+
+    $lz4Output = Get-ChildItem -Path $step4Dir -File | Where-Object { $_.Name -ne "b.lz4" } | Select-Object -First 1
+    if (-not $lz4Output) {
+        throw "No output file from LZ4 decompression"
+    }
+    Write-Host ("LZ4 output: " + $lz4Output.Name + " (" + $lz4Output.Length + " bytes)")
+
+    Write-Step "Step 5: LZ4 output -> ZIP -> extract to temp then move to out"
+    $step5Dir = Join-Path $WorkDir "s5"
+    $null = New-Item -ItemType Directory -Path $step5Dir -Force
+
+    $safeZip5 = Join-Path $step5Dir "c.zip"
+    Copy-Item $lz4Output.FullName $safeZip5 -Force
+    Write-Host "Copied LZ4 output -> ZIP: c.zip"
+
+    $extractTmp = Join-Path $WorkDir "result_tmp"
+    if (Test-Path $extractTmp) { Remove-Item $extractTmp -Recurse -Force }
+    $null = New-Item -ItemType Directory -Path $extractTmp -Force
+
+    Invoke-7z @("x", $safeZip5, "-o$extractTmp", "-p$Password", "-y")
+
+    if (Test-Path $finalOutDir) {
+        Write-Host "Removing existing output dir: $finalOutDir"
+        Remove-Item $finalOutDir -Recurse -Force
+    }
+    $null = New-Item -ItemType Directory -Path (Split-Path $finalOutDir -Parent) -Force
+    Move-Item $extractTmp $finalOutDir -Force
+
+    Write-PipelineDone -BaseName $baseName -FinalOutDir $finalOutDir
 }
+
+Remove-Item $WorkDir -Recurse -Force
+Write-Host "Cleaned temp work dir: $WorkDir"

@@ -24,19 +24,15 @@ if not exist "%~dp0data" (
 
 echo Preparing to execute...
 echo.
-echo After the run ends, you will be asked whether to clean temp work dir.
-echo To auto-clean temp dir at the end:    run.bat auto
-echo To use a custom 7z.exe path:          set 7Z_EXE=full_path
-echo                                       then run run.bat
+echo On success, temp work_* dir is removed automatically.
+echo On failure, work_* is kept for debugging.
+echo To use a custom 7z.exe path: set 7Z_EXE=full_path then run run.bat
 echo.
-
-set "AUTOCLEAN="
-if /i "%~1"=="auto" set "AUTOCLEAN=-AutoCleanup"
 
 set "SEVENZIP_ARG="
 if defined 7Z_EXE set "SEVENZIP_ARG=-SevenZipExe "%7Z_EXE%""
 
-powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0process.ps1" %AUTOCLEAN% %SEVENZIP_ARG%
+powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0process.ps1" %SEVENZIP_ARG%
 
 set "EXITCODE=%errorlevel%"
 
